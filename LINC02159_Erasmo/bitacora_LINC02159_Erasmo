@@ -11,7 +11,8 @@
 # ---------------------------------------------------------------------
 # GSE348919 (Visium 3' poly-A, DCIS ER+, 14 muestras):
 #   24 de 34,136 spots con >= 1 UMI (0.07%); 16 de ellos en GSM10083693.
-#   Sin datos de respuesta a quimioterapia neoadyuvante.
+#   Sin datos de respuesta a quimioterapia neoadyuvante: segun los autores,
+#   ninguna paciente recibio tratamiento previo (13 "No prior therapy noted", 1 sin datos).
 # HEST Luminal B (SPA63-77, SPA106-118): LINC02159 no viene en la matriz
 #   (HEST dejó ~17-19 mil genes). SPA105.h5ad no se pudo abrir.
 # Wu 2021 (CID4290, CID4535): LINC02159 no viene en la matriz.
@@ -34,7 +35,8 @@
 #   Entrada: GSM.../filtered_feature_bc_matrix.h5  (conteos del lncRNA)
 #            GSM.../DE_lncRNA_mRNA_output/GSM..._seurat_DE.rds  (linajes, regiones)
 #            consolidado/04_lncRNAs_recurrentes.csv  (lncRNAs de comparación)
-#            CSV opcional muestra,paciente,respuesta  (metadata_csv)
+#            metadata_clinica_GSE348919.csv  (paciente, tratamiento; columna
+#              respuesta opcional para el panel E)
 #   Salida:  LINC02159_Erasmo_output/
 #              REPORTE_limitaciones.txt
 #              tablas/   detección por muestra, spots con linaje y expresión,

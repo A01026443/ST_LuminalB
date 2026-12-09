@@ -54,9 +54,10 @@ gen_interes <- "LINC02159"
 lnc_comparar_manual <- c("GATA3-AS1")
 n_lnc_recurrentes   <- 15
 
-# Metadatos clínicos: CSV con columnas muestra,paciente,respuesta
-# (respuesta = "Sensible" / "Resistente"). NULL si la cohorte no los tiene.
-metadata_csv <- NULL
+# Metadatos clínicos: CSV con columnas muestra,paciente y, si existe,
+# respuesta ("Sensible" / "Resistente") y tratamiento. Sin columna respuesta,
+# todas las muestras quedan como "sin_dato". NULL = una paciente por muestra.
+metadata_csv <- file.path(base_dir, "metadata_clinica_GSE348919.csv")
 grupos_resp  <- c("Sensible", "Resistente")
 
 # Criterios para considerar que la tecnología detecta el lncRNA
@@ -134,7 +135,9 @@ message("Muestras con pipeline de DE: ", length(muestras))
 
 if (!is.null(metadata_csv)) {
   meta <- read.csv(path.expand(metadata_csv), stringsAsFactors = FALSE)
-  stopifnot(all(c("muestra", "paciente", "respuesta") %in% names(meta)))
+  stopifnot(all(c("muestra", "paciente") %in% names(meta)))
+  if (!"respuesta" %in% names(meta)) meta$respuesta <- "sin_dato"
+  meta$respuesta[is.na(meta$respuesta) | meta$respuesta == ""] <- "sin_dato"
 } else {
   meta <- data.frame(muestra = muestras, paciente = muestras, respuesta = "sin_dato")
 }
@@ -449,7 +452,11 @@ rep <- c(
   "2. RESPUESTA A QUIMIOTERAPIA NEOADYUVANTE",
   ifelse(hay_respuesta,
          sprintf("   Pacientes por grupo: %s", paste(n_pac$respuesta, n_pac$n, sep = "=", collapse = ", ")),
-         "   La cohorte NO tiene datos de respuesta: el panel E no incluye comparación."),
+         paste0("   La cohorte NO tiene datos de respuesta: el panel E no incluye comparación.",
+                if ("tratamiento" %in% names(meta))
+                  paste0("\n   Tratamiento reportado por los autores: ",
+                         paste(names(table(meta$tratamiento)), table(meta$tratamiento),
+                               sep = " (n=", collapse = "); "), ")") else "")),
   ifelse(panelE_ok, "   Panel E: comparación realizada (paciente como unidad).",
          sprintf("   Panel E: no se cumple el mínimo de %d pacientes por grupo.", min_pacientes_grupo)),
   "",
