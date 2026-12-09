@@ -16,10 +16,13 @@
 #   3. Pseudobulks: sección completa y tumor enriquecido (log2 CPM + 1)
 #   4. Subtipificación PAM50 y AIMS (función de Xime, sin cambios)
 #   5. Tabla de consenso
-#   6. Tablas de apoyo (genes clave, genes PAM50 presentes)
+#   6. Comparación con la clasificación clínica de los autores (IHC)
+#   7. Tablas de apoyo (genes clave, genes PAM50 presentes)
 #
 # NOTA: PAM50 y AIMS se entrenaron en tumores invasivos (bulk). En DCIS y en
-# pseudobulk espacial la clasificación es orientativa, no diagnóstica.
+# pseudobulk espacial la clasificación es orientativa, no diagnóstica. La
+# referencia es la clasificación clínica de los autores (ER/PR/HER2 por IHC):
+# nuestra reclasificación se reporta como apoyo y se compara contra ella.
 # =============================================================================
 
 
@@ -35,6 +38,9 @@ rds_patron <- "DE_lncRNA_mRNA_output/%s_seurat_DE.rds"   # %s = muestra
 # mioepitelial sesgaría la clasificación hacia Basal.
 linajes_tumor <- c("Luminal_HR", "Epitelial")
 MIN_TUM <- 30   # mínimo de spots tumorales por sección para el pseudobulk enriquecido
+
+# Metadatos clínicos reportados por los autores (referencia)
+metadata_clinica <- file.path(base_dir, "metadata_clinica_GSE348919.csv")
 
 
 # =============================================================================
@@ -146,7 +152,43 @@ cat("\nResumen:\n"); print(table(tab$consenso))
 
 
 # =============================================================================
-# 6. TABLAS DE APOYO ----------------------------------------------------------
+# 6. COMPARACIÓN CON LA CLASIFICACIÓN CLÍNICA (IHC) ---------------------------
+# =============================================================================
+# Subtipo subrogado por IHC: HR+ (ER o PR +) y HER2. Sin Ki67 no se puede
+# separar Luminal A de Luminal B por IHC.
+if (file.exists(metadata_clinica)) {
+  cl <- read.csv(metadata_clinica, stringsAsFactors = FALSE, na.strings = c("NA", ""))
+  ihc <- function(er, pr, her2) {
+    if (is.na(er) || er == "Sin datos") return("Sin datos")
+    hr <- if (er == "pos" || (!is.na(pr) && pr == "pos")) "HR+" else "HR-"
+    h2 <- if (is.na(her2)) "HER2 NA" else if (her2 == "pos") "HER2+" else "HER2-"
+    paste0(hr, "/", h2)
+  }
+  cl$subtipo_IHC <- mapply(ihc, cl$ER, cl$PR, cl$HER2)
+  comp <- merge(cl[, c("muestra", "paciente", "patologia", "ER", "PR", "HER2", "subtipo_IHC",
+                       "celulas_cancerosas", "institucion")],
+                tab[, c("section", "PAM50_tum", "AIMS_tum", "PAM50_full", "AIMS_full", "consenso")],
+                by.x = "muestra", by.y = "section")
+  llamadas <- comp[, c("PAM50_tum", "AIMS_tum", "PAM50_full", "AIMS_full")]
+  comp$n_llamadas_Her2    <- rowSums(llamadas == "Her2", na.rm = TRUE)
+  comp$n_llamadas_luminal <- rowSums(llamadas == "LumA" | llamadas == "LumB", na.rm = TRUE)
+  comp$ERBB2_log2CPM <- round(as.numeric(read.csv(file.path(DIR, "expr_tumor_enriquecido.csv"),
+                                                  row.names = 1, check.names = FALSE)["ERBB2", comp$muestra]), 2)
+  comp$concordancia <- with(comp, ifelse(
+    subtipo_IHC == "Sin datos" | grepl("HER2 NA", subtipo_IHC), "sin referencia HER2",
+    ifelse(grepl("HER2\\+", subtipo_IHC),
+           ifelse(n_llamadas_Her2 > 0, "concordante (Her2)", "discordante: HER2+ sin llamada Her2"),
+           ifelse(n_llamadas_luminal >= 2, "concordante (luminal)", "discordante: HR+/HER2- no luminal"))))
+  comp$nota <- ifelse(comp$celulas_cancerosas %in% "No", "sin células cancerosas detectadas", "")
+  write.csv(comp, file.path(DIR, "subtipos_vs_clinica.csv"), row.names = FALSE)
+  cat("\n=== reclasificación vs clínica (referencia = IHC de los autores) ===\n")
+  print(comp[, c("muestra", "paciente", "subtipo_IHC", "PAM50_tum", "AIMS_tum", "consenso",
+                 "ERBB2_log2CPM", "concordancia", "nota")], row.names = FALSE)
+}
+
+
+# =============================================================================
+# 7. TABLAS DE APOYO ----------------------------------------------------------
 # =============================================================================
 x <- read.csv(file.path(DIR, "expr_tumor_enriquecido.csv"), row.names = 1, check.names = FALSE)
 g <- intersect(c("ESR1", "PGR", "ERBB2", "MKI67", "GATA3", "FOXA1", "KRT5", "KRT17"), rownames(x))

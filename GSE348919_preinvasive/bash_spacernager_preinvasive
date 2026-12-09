@@ -242,8 +242,10 @@ done
 #            CHECK_PAM50_AIMS_Re.R / 05_PAM50_AIM_CHECK_XIME.R.
 #   Entrada: GSM.../filtered_feature_bc_matrix.h5  (conteos de todos los genes)
 #            GSM.../DE_lncRNA_mRNA_output/GSM..._seurat_DE.rds  (spots tras QC y linaje)
+#            metadata_clinica_GSE348919.csv  (ER/PR/HER2 de los autores = referencia)
 #   Salida:  PAM50_AIMS_output/
-#              subtipos_consenso.csv (tabla principal), subtipos_tumor_enriquecido.csv,
+#              subtipos_consenso.csv, subtipos_vs_clinica.csv (concordancia con la IHC
+#              de los autores), subtipos_tumor_enriquecido.csv,
 #              subtipos_seccion_completa.csv, genes_clave_por_corte.csv,
 #              PAM50_genes_presentes.csv, expr_*.csv (pseudobulks),
 #              spots_por_pseudobulk.csv, sessionInfo.txt
@@ -255,7 +257,13 @@ done
 #            Adaptado del PCA de las 15 secciones (5 pacientes x 3 cortes).
 #   Entrada: PAM50_AIMS_output/expr_tumor_enriquecido.csv (o expr_seccion_completa.csv)
 #            PAM50_AIMS_output/subtipos_consenso.csv
+#            metadata_clinica_GSE348919.csv  (HER2, PR, patologia, institucion, celulas cancerosas)
 #   Salida:  PCA_subtipos/
 #              PCA_resumen.csv, PCA_<PAM50|HVG>_scores.csv, _varianza.csv,
 #              _loadings_PC1_PC2.csv y figuras PNG (subtipo, consenso, genes
-#              clave, scree, contribución a PC1/PC2, biplot y genes PAM50)
+#              clave, clinica de los autores, scree, contribución a PC1/PC2, biplot
+#              y genes PAM50)
+#
+# Metadatos clinicos: metadata_clinica_GSE348919.csv (carpeta del dataset), transcrito
+#   del PDF "DCIS Visium datos clinicos e IDs de GEO". Una paciente por muestra; ninguna
+#   con tratamiento previo. Es la referencia: la reclasificacion PAM50/AIMS es apoyo.

@@ -38,6 +38,11 @@ N_HVG      <- 2000    # genes más variables para el PCA "HVG"
 MIN_LOGCPM <- 1       # media mínima de log2(CPM+1) para que un gen entre a los HVG
 GENES_COLOR <- c("ESR1", "PGR", "ERBB2", "MKI67")   # genes para colorear el PCA
 
+# Metadatos clínicos de los autores (referencia) y variables para colorear.
+# "institucion" sirve para revisar efecto de lote (BCM vs MDACC).
+metadata_clinica <- file.path(base_dir, "metadata_clinica_GSE348919.csv")
+VARS_CLINICAS    <- c("HER2", "PR", "patologia", "institucion", "celulas_cancerosas")
+
 
 # =============================================================================
 # 1. PAQUETES -----------------------------------------------------------------
@@ -63,6 +68,14 @@ cat("Secciones:", ncol(expr), "| genes:", nrow(expr), "\n")
 
 sub$subtipo <- sub("  ?\\(borde\\)$", "", sub[[COL_SUBTIPO]])
 sub$subtipo[is.na(sub$subtipo)] <- "sin_dato"
+
+metadata_clinica <- path.expand(metadata_clinica)
+if (file.exists(metadata_clinica)) {
+  cl <- read.csv(metadata_clinica, stringsAsFactors = FALSE, na.strings = c("NA", ""))
+  cl <- cl[match(rownames(sub), cl$muestra), ]
+  for (v in VARS_CLINICAS) sub[[v]] <- ifelse(is.na(cl[[v]]), "NA", cl[[v]])
+  sub$paciente <- cl$paciente
+} else VARS_CLINICAS <- character(0)
 
 
 # =============================================================================
@@ -110,7 +123,8 @@ resumen <- list()
 for (nm in names(conjuntos)) {
   p  <- hacer_pca(conjuntos[[nm]]); ve <- 100 * p$sdev^2 / sum(p$sdev^2)
   sc <- data.frame(seccion = rownames(p$x), PC1 = p$x[, 1], PC2 = p$x[, 2], PC3 = p$x[, 3],
-                   subtipo = sub$subtipo, consenso = sub$consenso)
+                   subtipo = sub$subtipo, consenso = sub$consenso,
+                   sub[, VARS_CLINICAS, drop = FALSE])
   write.csv(sc, file.path(SALIDA, paste0("PCA_", nm, "_scores.csv")), row.names = FALSE)
   write.csv(data.frame(PC = paste0("PC", seq_along(ve)), varianza_pct = round(ve, 2),
                        acumulada_pct = round(cumsum(ve), 2)),
@@ -121,6 +135,12 @@ for (nm in names(conjuntos)) {
                               var_PC1 = round(ve[1], 1), var_PC2 = round(ve[2], 1),
                               R2aj_subtipo_PC1 = round(eta2(sc$PC1, sc$subtipo), 2),
                               R2aj_subtipo_PC2 = round(eta2(sc$PC2, sc$subtipo), 2))
+  # R2 de las variables clínicas (solo muestras con dato; "NA"/"Sin datos" fuera)
+  for (v in VARS_CLINICAS) {
+    ok <- !sc[[v]] %in% c("NA", "Sin datos")
+    resumen[[nm]][[paste0("R2aj_", v, "_PC1")]] <- round(eta2(sc$PC1[ok], sc[[v]][ok]), 2)
+    resumen[[nm]][[paste0("R2aj_", v, "_PC2")]] <- round(eta2(sc$PC2[ok], sc[[v]][ok]), 2)
+  }
   ejes <- list(xlab(sprintf("PC1 (%.1f%% de la varianza)", ve[1])),
                ylab(sprintf("PC2 (%.1f%% de la varianza)", ve[2])))
   etiqueta <- geom_text_repel(aes(label = sub("^GSM1008", "", seccion)), size = 3,
@@ -139,6 +159,21 @@ for (nm in names(conjuntos)) {
   g2 <- ggplot(sc, aes(PC1, PC2, colour = consenso)) + geom_point(size = 4) + etiqueta + ejes + tema +
     labs(title = paste0("PCA (", nm, "): color = consenso PAM50/AIMS"), colour = "Consenso")
   ggsave(file.path(SALIDA, paste0("PCA_", nm, "_consenso.png")), g2, width = 8.5, height = 6.5, dpi = 200)
+
+  # (b2) coloreado por cada variable clínica de los autores (referencia)
+  if (length(VARS_CLINICAS) > 0) {
+    pcl <- lapply(VARS_CLINICAS, function(v)
+      ggplot(sc, aes(PC1, PC2, colour = .data[[v]])) + geom_point(size = 3.5) + etiqueta +
+        ejes + tema + labs(title = v, colour = NULL) +
+        scale_colour_manual(values = c(pos = "#B2182B", neg = "#2166AC", Yes = "#B2182B",
+                                       No = "#2166AC", `NA` = "grey70", `Sin datos` = "grey70",
+                                       DCIS = "#56B4E9", `DCIS-IDC` = "#D55E00",
+                                       BCM = "#009E73", MDACC = "#E69F00")))
+    ggsave(file.path(SALIDA, paste0("PCA_", nm, "_clinica.png")),
+           wrap_plots(pcl, ncol = 3) +
+             plot_annotation(title = paste0("PCA (", nm, ") coloreado por la clínica de los autores")),
+           width = 16, height = 10, dpi = 200)
+  }
 
   # (c) coloreado por genes clave (log2 CPM + 1)
   gc <- intersect(GENES_COLOR, rownames(expr))
