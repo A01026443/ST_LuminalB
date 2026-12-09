@@ -1,0 +1,46 @@
+# =====================================================================
+# PROYECTO LINC02159_Erasmo
+# Figura 4: caracterización espacial y celular del lncRNA asociado a
+# sensibilidad a la quimioterapia neoadyuvante (LINC02159)
+#
+# IMPORTANTE: este archivo es una BITACORA, no un script.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 0. COHORTES REVISADAS (detección de LINC02159, ENSG00000253417, 5q34)
+# ---------------------------------------------------------------------
+# GSE348919 (Visium 3' poly-A, DCIS ER+, 14 muestras):
+#   24 de 34,136 spots con >= 1 UMI (0.07%); 16 de ellos en GSM10083693.
+#   Sin datos de respuesta a quimioterapia neoadyuvante.
+# HEST Luminal B (SPA63-77, SPA106-118): LINC02159 no viene en la matriz
+#   (HEST dejó ~17-19 mil genes). SPA105.h5ad no se pudo abrir.
+# Wu 2021 (CID4290, CID4535): LINC02159 no viene en la matriz.
+# Conclusión: ninguna cohorte disponible cumple "tecnología que detecte el
+#   lncRNA" + "luminal B con respuesta a NAC". Se documenta como limitación.
+
+# ---------------------------------------------------------------------
+# 1. ANALISIS EN R
+# ---------------------------------------------------------------------
+# Requisito previo: pipeline de DE de la cohorte (proyecto GSE348919,
+#   rama PREINVASIVE_Luminal_Cohort: correr_todas_las_muestras.R), que deja
+#   regiones, linajes y coordenadas por spot en cada GSM.../*_seurat_DE.rds.
+#
+# Script: Fig4_LINC02159_espacial.R
+#   Funcion: verifica si la tecnología detecta el lncRNA, describe su
+#            distribución espacial y por linaje celular, lo compara con otros
+#            lncRNAs y, si hay datos clínicos, compara sensibles vs resistentes
+#            por linaje con el paciente como unidad (pseudobulk). Genera un
+#            reporte de limitaciones.
+#   Entrada: GSM.../filtered_feature_bc_matrix.h5  (conteos del lncRNA)
+#            GSM.../DE_lncRNA_mRNA_output/GSM..._seurat_DE.rds  (linajes, regiones)
+#            consolidado/04_lncRNAs_recurrentes.csv  (lncRNAs de comparación)
+#            CSV opcional muestra,paciente,respuesta  (metadata_csv)
+#   Salida:  LINC02159_Erasmo_output/
+#              REPORTE_limitaciones.txt
+#              tablas/   detección por muestra, spots con linaje y expresión,
+#                        expresión por linaje, pseudobulk paciente x linaje,
+#                        sensibles vs resistentes (si hay datos), spots
+#                        positivos, enriquecimiento por linaje, vecindario
+#              figuras/  deteccion, A_linajes, B_mapas_lncRNA, C_dotplot,
+#                        D_heatmap, E_sensibles_resistentes, spots_positivos
+#              sessionInfo.txt
