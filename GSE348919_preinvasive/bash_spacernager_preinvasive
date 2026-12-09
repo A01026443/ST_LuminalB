@@ -234,4 +234,28 @@ done
 #            logs/GSM....log  (un log por muestra)
 #            consolidado/  resumen por muestra y por region, DE de lncRNAs y mRNAs de
 #                          todas las muestras, genes recurrentes (en general y por
-#                          linaje), estado de las corridas y figuras/
+#                          linaje), estado de las corridas y figuras/#
+# Script 3: 05_PAM50_AIMS_GSE348919.R
+#   Funcion: subtipo molecular PAM50 y AIMS (genefu) por muestra, sobre dos
+#            pseudobulks: seccion completa y tumor enriquecido (spots Luminal_HR
+#            + Epitelial), y consenso entre las 4 llamadas. Adaptado de
+#            CHECK_PAM50_AIMS_Re.R / 05_PAM50_AIM_CHECK_XIME.R.
+#   Entrada: GSM.../filtered_feature_bc_matrix.h5  (conteos de todos los genes)
+#            GSM.../DE_lncRNA_mRNA_output/GSM..._seurat_DE.rds  (spots tras QC y linaje)
+#   Salida:  PAM50_AIMS_output/
+#              subtipos_consenso.csv (tabla principal), subtipos_tumor_enriquecido.csv,
+#              subtipos_seccion_completa.csv, genes_clave_por_corte.csv,
+#              PAM50_genes_presentes.csv, expr_*.csv (pseudobulks),
+#              spots_por_pseudobulk.csv, sessionInfo.txt
+#
+# Script 4: 06_PCA_subtipos_GSE348919.R
+#   Funcion: PCA de las secciones (una por GSM) con los 50 genes PAM50 y con
+#            los 2000 genes más variables, coloreado por subtipo, por consenso
+#            PAM50/AIMS y por genes clave (ESR1, PGR, ERBB2, MKI67).
+#            Adaptado del PCA de las 15 secciones (5 pacientes x 3 cortes).
+#   Entrada: PAM50_AIMS_output/expr_tumor_enriquecido.csv (o expr_seccion_completa.csv)
+#            PAM50_AIMS_output/subtipos_consenso.csv
+#   Salida:  PCA_subtipos/
+#              PCA_resumen.csv, PCA_<PAM50|HVG>_scores.csv, _varianza.csv,
+#              _loadings_PC1_PC2.csv y figuras PNG (subtipo, consenso, genes
+#              clave, scree, contribución a PC1/PC2, biplot y genes PAM50)
