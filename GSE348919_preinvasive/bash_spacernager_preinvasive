@@ -1,0 +1,237 @@
+#!/bin/bash
+# =====================================================================
+# GSE348919 (Visium, tejido fresco congelado, DCIS ER+): de SRA a Space Ranger
+# Registro de lo que se corrio en el servidor fx-ld1 (usuario rduarte), dic 2026.
+#
+# IMPORTANTE: este archivo es una BITACORA. NO lo ejecutes completo ni con source().
+# Copia y pega cada bloque en tu terminal (dentro de tmux), en orden.
+# =====================================================================
+echo "Copia y pega por bloques, no ejecutes este archivo completo"; exit 1
+
+# ---------------------------------------------------------------------
+# 0. DATOS Y VERSIONES
+# ---------------------------------------------------------------------
+# Dataset:        GSE348919 (GEO), BioProject PRJNA1536776
+# Muestras:       14 GSM (GSM10083683 a GSM10083696), 2 corridas SRA por muestra
+# Corridas:       SRR40901849 a SRR40901876 (28 corridas, 4 archivos FASTQ cada una)
+# sra-tools:      prefetch 3.4.0
+# Space Ranger:   4.0.1  (/home/rduarte/spaceranger/spaceranger-4.0.1)
+# Referencia:     refdata-gex-GRCh38-2020-A
+#                 (~/spaceranger/demoST_dic2024/refdata-gex-GRCh38-2020-A)
+# Quimica:        Visium V1, 3' poli-A (fresco congelado, SIN probe set)
+# Imagen:         tissue_hires_image.png de GEO (reducida, ~2000 px), NO el TIFF original
+# Servidor:       /scratch (58 TB, ~15 TB libres al momento de la descarga)
+
+# Contenido de cada corrida SRA (comprobado por longitud de lectura en SRR40901849):
+#   _1.fastq.gz = I1 (10 pb)      _2.fastq.gz = I2 (10 pb)
+#   _3.fastq.gz = R1 (28 pb: barcode espacial 16 + UMI 12)
+#   _4.fastq.gz = R2 (90 pb: transcrito)
+# Confirmado despues por Space Ranger: 97.9% barcodes validos, 100% UMIs validos.
+# OJO: la R1 es el _3, NO el _1.
+# Fuente del nombre de archivos que exige Space Ranger:
+#   https://www.10xgenomics.com/support/software/space-ranger/latest/analysis/inputs/fastqs-specifying-fastqs
+#   [Muestra]_S1_L00[carril]_[I1|I2|R1|R2]_001.fastq.gz  (I1 e I2 son opcionales)
+
+# ---------------------------------------------------------------------
+# 1. DESCARGA DESDE SRA (4 lecturas por spot: hay que incluir las tecnicas)
+# ---------------------------------------------------------------------
+# Correr dentro de tmux. Carpeta de trabajo: ~/GSE348919_fastq (en /scratch).
+# --include-technical es obligatorio para Visium, si no se pierden I1/I2/R1.
+# fasterq-dump necesita ~3 veces el tamano en /scratch para la salida sin comprimir.
+cd ~/GSE348919_fastq
+for n in $(seq 40901849 40901876); do
+  r=SRR$n
+  prefetch $r --max-size 100G -O . && \
+  fasterq-dump ./$r/$r.sra --split-files --include-technical -e 8 -O fastq_$r && \
+  pigz -p 8 fastq_$r/*.fastq && rm -rf $r
+done
+# LECCIONES:
+#  - Construir el nombre como SRR$n. Con seq -f "SRR%g" salio "SRR4.09019e+07" (error).
+#  - Si el ciclo se interrumpe, NO volver a pegarlo tal cual: recrea los .fastq y pigz
+#    pregunta "exists -- overwrite (y/n)?" y se queda esperando. Revisar antes que
+#    corridas estan completas.
+#  - Una conexion SSH caida mata lo que no esta en tmux.
+
+# ---------------------------------------------------------------------
+# 2. VERIFICAR INTEGRIDAD DE LOS .gz (en paralelo, no borra nada)
+# ---------------------------------------------------------------------
+cd ~/GSE348919_fastq
+ls fastq_SRR*/*.fastq.gz | xargs -P 8 -I{} sh -c 'pigz -p 1 -t {} 2>/dev/null && echo "OK {}" || echo "FALLA {}"' | tee verificacion2.log
+# Esperado: 112 OK (28 corridas x 4 archivos) y 0 FALLA
+grep -c "^OK" verificacion2.log
+grep FALLA verificacion2.log
+
+# Limpieza (solo si hay exactamente 112 OK): borra .fastq duplicados, .sra y temporales
+cd ~/GSE348919_fastq
+[ $(grep -c "^OK" verificacion2.log) -eq 112 ] && rm -f fastq_SRR*/*.fastq && rm -rf SRR4*/ fasterq.tmp.* && echo "limpieza hecha"
+
+# ---------------------------------------------------------------------
+# 3. ORDENAR FASTQ PARA SPACE RANGER (enlaces simbolicos, no copia)
+# ---------------------------------------------------------------------
+# Cada GSM tiene 2 corridas SRA: se tratan como 2 carriles (L001 y L002) de una misma muestra.
+# El emparejamiento corrida-GSM viene de GEO y NO es consecutivo (ej. GSM10083694 = SRR40901853 + SRR40901860).
+cd ~/GSE348919_fastq
+D=$(pwd -P)
+OUT=$(dirname $D)/GSE348919_sr
+mkdir -p $OUT
+while read gsm ra rb; do
+  mkdir -p $OUT/$gsm
+  lane=1
+  for r in $ra $rb; do
+    for par in "1 I1" "2 I2" "3 R1" "4 R2"; do
+      n=${par% *}; t=${par#* }
+      ln -sf $D/fastq_$r/${r}_$n.fastq.gz $OUT/$gsm/${gsm}_S1_L00${lane}_${t}_001.fastq.gz
+    done
+    lane=$((lane+1))
+  done
+done <<'EOF'
+GSM10083683 SRR40901875 SRR40901876
+GSM10083684 SRR40901873 SRR40901874
+GSM10083685 SRR40901871 SRR40901872
+GSM10083686 SRR40901869 SRR40901870
+GSM10083687 SRR40901867 SRR40901868
+GSM10083688 SRR40901865 SRR40901866
+GSM10083689 SRR40901863 SRR40901864
+GSM10083690 SRR40901861 SRR40901862
+GSM10083691 SRR40901856 SRR40901857
+GSM10083692 SRR40901858 SRR40901859
+GSM10083693 SRR40901854 SRR40901855
+GSM10083694 SRR40901853 SRR40901860
+GSM10083695 SRR40901851 SRR40901852
+GSM10083696 SRR40901849 SRR40901850
+EOF
+find $OUT -type l | wc -l       # esperado: 112
+find -L $OUT -type l | wc -l    # esperado: 0 (enlaces rotos)
+
+# ---------------------------------------------------------------------
+# 4. IMAGENES (vienen de GEO, estan en el Mac; GSE348919_RAW ya extraido)
+# ---------------------------------------------------------------------
+# En el Mac (terminal del Mac), desde la carpeta que contiene los GSM*_tissue_hires_image.png.gz:
+#   cd "/Users/reginaduarterdz/Desktop/LAB INMEGEN lncRNAs/Scripts de R/EXP_LuminalB_HEST/datasets/preinvasive_luminal"
+#   ssh rduarte@10.0.15.13 "mkdir -p GSE348919_img"
+#   scp GSM*_tissue_hires_image.png.gz rduarte@10.0.15.13:GSE348919_img/
+# En el servidor:
+cd ~/GSE348919_img && gunzip *.png.gz && ls *.png | wc -l      # esperado: 14
+
+# ---------------------------------------------------------------------
+# 5. SPACE RANGER, MUESTRA DE PRUEBA (GSM10083696)  [tardo ~83 min, 413 M lecturas]
+# ---------------------------------------------------------------------
+export IMG=$HOME/GSE348919_img
+export REF=$HOME/spaceranger/demoST_dic2024/refdata-gex-GRCh38-2020-A
+export SRDIR=/scratch/home/rduarte/GSE348919_sr
+mkdir -p /scratch/home/rduarte/GSE348919_out && cd /scratch/home/rduarte/GSE348919_out
+gsm=GSM10083696
+spaceranger count \
+  --id=$gsm \
+  --transcriptome=$REF \
+  --fastqs=$SRDIR/$gsm \
+  --sample=$gsm \
+  --image=$(ls $IMG/${gsm}_*tissue_hires_image.png) \
+  --unknown-slide=visium-1 \
+  --reorient-images=true \
+  --create-bam=false \
+  --localcores=16 \
+  --localmem=64
+# CONDICIONES Y DECISIONES:
+#  --create-bam=false : sin BAM (enorme y no se necesita para conteos). Cambiar a true si se quiere.
+#  --unknown-slide=visium-1 : no se conoce serie/area de la laminilla.
+#  --reorient-images=true : orientacion automatica por fiduciales (sin alineacion manual en Loupe).
+#  Memoria: la prueba con 64 GB uso un pico de ~60 GB (muy justo); para el resto se uso 128 GB.
+# Resultado de referencia GSM10083696 (web_summary): 3,336 spots bajo tejido,
+#   123,879 lecturas medias por spot, mediana 1,066 genes por spot, 413,259,524 lecturas,
+#   97.9% barcodes validos, saturacion 94.7%, 94.0% lecturas mapeadas al genoma.
+
+# ---------------------------------------------------------------------
+# 6. RESTO DE MUESTRAS (3 a la vez, 16 nucleos y 128 GB cada una)
+# ---------------------------------------------------------------------
+# Correr UNA sola vez y dentro de tmux. Las muestras con web_summary.html se omiten.
+# Tiempos reales de 10 muestras corriendo de 3 en 3: 59 a 86 min (mediana ~68 min).
+export IMG=$HOME/GSE348919_img
+export REF=$HOME/spaceranger/demoST_dic2024/refdata-gex-GRCh38-2020-A
+export SRDIR=/scratch/home/rduarte/GSE348919_sr
+cd /scratch/home/rduarte/GSE348919_out
+printf "%s\n" GSM10083683 GSM10083684 GSM10083685 GSM10083686 GSM10083687 GSM10083688 GSM10083689 GSM10083690 GSM10083691 GSM10083692 GSM10083693 GSM10083694 GSM10083695 | xargs -P 3 -I{} bash -c '
+  gsm={}
+  [ -s $gsm/outs/web_summary.html ] && exit 0
+  spaceranger count --id=$gsm --transcriptome=$REF --fastqs=$SRDIR/$gsm --sample=$gsm --image=$(ls $IMG/${gsm}_*tissue_hires_image.png) --unknown-slide=visium-1 --reorient-images=true --create-bam=false --localcores=16 --localmem=128 >> log_$gsm.txt 2>&1
+'
+# LECCIONES:
+#  - NO pegar este bloque dos veces: queda corriendo doble (6 a la vez) y los log_GSM*.txt
+#    se sobrescriben con ">". El registro real esta en GSM.../_log.
+#  - No olvidar "export IMG=..."; sin esa variable falla el --image.
+
+# ---------------------------------------------------------------------
+# 7. VER AVANCE / TERMINADAS
+# ---------------------------------------------------------------------
+cd /scratch/home/rduarte/GSE348919_out
+for g in GSM10083683 GSM10083684 GSM10083685 GSM10083686 GSM10083687 GSM10083688 GSM10083689 GSM10083690 GSM10083691 GSM10083692 GSM10083693 GSM10083694 GSM10083695 GSM10083696; do
+  if [ -s $g/outs/web_summary.html ]; then echo "$g TERMINADA"; else echo "$g PENDIENTE"; fi
+done
+for g in GSM10083683 GSM10083684 GSM10083685; do echo "$g: $(tail -n 1 $g/_log | cut -c1-140)"; done
+ps -u rduarte -o pid,etime,time,pcpu,cmd --sort=-pcpu | grep -E "cr_lib|STAR|spaceranger" | grep -v grep | head -8 | cut -c1-110
+# Sana: la hora del _log cambia cada pocos minutos y los cr_lib usan CPU claramente > 0.
+
+# ---------------------------------------------------------------------
+# 8. SI UNA CORRIDA SE CUELGA (paso que hubo que hacer con GSM10083683, 684 y 685)
+# ---------------------------------------------------------------------
+# Sintoma: la hora del _log no cambia en horas y los cr_lib usan ~1.5% de CPU.
+# Ocurrio en la etapa MAKE_SHARD; los _stderr salieron vacios; causa desconocida.
+# Space Ranger reanuda desde la ultima etapa completa al relanzar con el mismo --id.
+# Ver los PID con:
+#   ps -u rduarte -o pid,etime,cmd | grep -E "spaceranger|cr_lib|mrp|mrjob|xargs" | grep -v grep
+# kill normal no bastaba; hubo que forzar con kill -9 usando los PID EXACTOS de esa lista:
+#   kill -9 PID1 PID2 ...
+# Despues quedaron candados que hay que borrar (solo si ya no hay ningun proceso):
+#   rm -f GSM10083683/_lock GSM10083684/_lock GSM10083685/_lock
+# y relanzar solo esas muestras con el bloque 6 (lista reducida y ">>" en lugar de ">").
+
+# ---------------------------------------------------------------------
+# 9. BAJAR RESULTADOS AL MAC (terminal del Mac, una sola contrasena)
+# ---------------------------------------------------------------------
+# Solo lo necesario para Seurat (~27 MB por muestra): matriz filtrada, spatial, reportes.
+DEST="/Users/reginaduarterdz/Desktop/LAB INMEGEN lncRNAs/Datasets/GSE348919_spaceranger"
+SSHOPT="ssh -o ControlMaster=auto -o ControlPath=/tmp/cm-%r@%h:%p -o ControlPersist=15m"
+for g in GSM10083686 GSM10083687 GSM10083688 GSM10083689 GSM10083690 GSM10083691 GSM10083692 GSM10083693 GSM10083694 GSM10083695; do
+  echo "=== $g"
+  mkdir -p "$DEST/$g"
+  rsync -av --progress -e "$SSHOPT" \
+    --include='filtered_feature_bc_matrix.h5' --include='metrics_summary.csv' --include='web_summary.html' \
+    --include='spatial/' --include='spatial/**' --exclude='*' \
+    rduarte@10.0.15.13:/scratch/home/rduarte/GSE348919_out/$g/outs/ "$DEST/$g/"
+done
+# La muestra GSM10083696 se bajo completa (todo outs/, ~260 MB). Para bajar TODO de una muestra,
+# quitar las lineas --include/--exclude. Para 683, 684 y 685, repetir con su GSM al terminar.
+
+# ---------------------------------------------------------------------
+# 10. ANALISIS EN R (en el Mac): EXPRESION DIFERENCIAL ESPACIAL lncRNA / mRNA
+# ---------------------------------------------------------------------
+# Carpeta: /Users/reginaduarterdz/Desktop/LAB INMEGEN lncRNAs/Datasets/GSE348919_spaceranger
+#
+# Script 1: DE_lncRNA_mRNA_espacial.R
+#   Funcion: analisis de UNA muestra. QC, normalizacion, clustering en regiones del
+#            tejido, anotacion de lncRNA vs mRNA, linajes celulares por firmas de
+#            marcadores, expresion diferencial de cada region contra el resto y figuras.
+#   Entrada: GSM.../filtered_feature_bc_matrix.h5
+#            GSM.../spatial/  (imagen, tissue_positions.csv, scalefactors_json.json)
+#            ~/Desktop/LAB INMEGEN lncRNAs/hgnc_complete_set.txt  (biotipo de cada gen)
+#            GSM.../deconvolution/  (opcional; solo GSM10083696 la tiene)
+#   Salida:  GSM.../DE_lncRNA_mRNA_output/
+#              tablas/   anotacion de genes, DE de todos los genes, lncRNAs y mRNAs
+#                        significativos, lncRNAs especificos de region, resumen por
+#                        region, proporcion de linajes, co-expresion lncRNA-mRNA,
+#                        metadata de spots
+#              figuras/  01_QC, 02_PCA, 03_dominios_espaciales, 04_tipos_celulares,
+#                        05_volcanos, 06_heatmaps, 07_dotplots, 08_espacial_UP_DOWN,
+#                        09_UMAPs, 10_boxplots_puntos, 11_coexpresion
+#              GSM..._seurat_DE.rds, sessionInfo.txt
+#
+# Script 2: correr_todas_las_muestras.R
+#   Funcion: corre el Script 1 en cada carpeta GSM* que tenga el .h5 (un proceso por
+#            muestra) y consolida los resultados: tablas combinadas y lncRNAs/mRNAs
+#            recurrentes entre muestras, con el linaje de las regiones donde suben.
+#   Entrada: las carpetas GSM*/ y DE_lncRNA_mRNA_espacial.R
+#   Salida:  GSM*/DE_lncRNA_mRNA_output/  (la del Script 1, una por muestra)
+#            logs/GSM....log  (un log por muestra)
+#            consolidado/  resumen por muestra y por region, DE de lncRNAs y mRNAs de
+#                          todas las muestras, genes recurrentes (en general y por
+#                          linaje), estado de las corridas y figuras/
